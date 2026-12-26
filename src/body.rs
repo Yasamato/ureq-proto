@@ -253,9 +253,6 @@ fn write_chunk(input: &[u8], input_used: &mut usize, w: &mut Writer, max_chunk: 
 pub(crate) enum BodyReader {
     /// No body is expected either due to the status or method.
     NoBody,
-    /// The request declared a body that its method makes us ignore.
-    #[cfg(feature = "server")]
-    IgnoredBody,
     /// Delimited by content-length.
     /// The value is what's left to receive.
     LengthDelimited(u64),
@@ -284,8 +281,6 @@ impl BodyReader {
     pub fn body_mode(&self) -> BodyMode {
         match self {
             BodyReader::NoBody => BodyMode::NoBody,
-            #[cfg(feature = "server")]
-            BodyReader::IgnoredBody => BodyMode::NoBody,
             // TODO(martin): if we read body_mode at the wrong time, this v is
             // not the total length, but the the remaining.
             BodyReader::LengthDelimited(v) => BodyMode::LengthDelimited(*v),
@@ -298,7 +293,7 @@ impl BodyReader {
     #[cfg(feature = "server")]
     pub fn has_body(&self) -> bool {
         match self {
-            BodyReader::NoBody | BodyReader::IgnoredBody => false,
+            BodyReader::NoBody => false,
             BodyReader::LengthDelimited(v) if *v == 0 => false,
             _ => true,
         }
@@ -310,6 +305,7 @@ impl BodyReader {
         method: &Method,
         force_send: bool,
         headers: &HeaderMap,
+        did_declare: &mut bool,
     ) -> Result<Self, Error> {
         use crate::ext::MethodExt;
 
@@ -331,14 +327,9 @@ impl BodyReader {
         let chunked = request_transfer_encoding(headers)?;
         let content_length = parse_content_length(headers.get_all(header::CONTENT_LENGTH).iter())?;
 
+        *did_declare = chunked || content_length.unwrap_or(0) > 0;
         if !method.allow_request_body() && !force_send {
-            let declared = chunked || content_length.unwrap_or(0) > 0;
-            let reader = if declared {
-                Self::IgnoredBody
-            } else {
-                Self::NoBody
-            };
-            return Ok(reader);
+            return Ok(Self::NoBody);
         }
 
         Ok(match content_length {
@@ -347,12 +338,6 @@ impl BodyReader {
             // RFC 9112 section 6.3: unframed requests have a zero-length body.
             None => Self::NoBody,
         })
-    }
-
-    /// Check the request framing before reading, even if the method ignores the body.
-    #[cfg(feature = "server")]
-    pub fn did_declare_body(&self) -> bool {
-        matches!(self, Self::IgnoredBody) || self.has_body()
     }
 
     #[cfg(feature = "client")]
@@ -420,8 +405,6 @@ impl BodyReader {
             BodyReader::LengthDelimited(_) => self.read_limit(src, dst),
             BodyReader::Chunked(_) => self.read_chunked(src, dst, stop_on_chunk_boundary),
             BodyReader::NoBody => return Ok((0, 0)),
-            #[cfg(feature = "server")]
-            BodyReader::IgnoredBody => return Ok((0, 0)),
             #[cfg(feature = "client")]
             BodyReader::CloseDelimited => self.read_unlimit(src, dst),
         }?;
@@ -495,8 +478,6 @@ impl BodyReader {
     pub fn is_ended(&self) -> bool {
         match self {
             BodyReader::NoBody => true,
-            #[cfg(feature = "server")]
-            BodyReader::IgnoredBody => true,
             BodyReader::LengthDelimited(v) => *v == 0,
             BodyReader::Chunked(v) => v.is_ended(),
             #[cfg(feature = "client")]
@@ -515,8 +496,6 @@ impl BodyReader {
     pub(crate) fn is_on_chunk_boundary(&self) -> bool {
         match self {
             BodyReader::NoBody => false,
-            #[cfg(feature = "server")]
-            BodyReader::IgnoredBody => false,
             BodyReader::LengthDelimited(_) => false,
             BodyReader::Chunked(v) => v.is_on_chunk_boundary(),
             #[cfg(feature = "client")]
@@ -552,8 +531,6 @@ impl fmt::Debug for BodyReader {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::NoBody => write!(f, "NoBody"),
-            #[cfg(feature = "server")]
-            Self::IgnoredBody => write!(f, "IgnoredBody"),
             Self::LengthDelimited(arg0) => f.debug_tuple("LengthDelimited").field(arg0).finish(),
             Self::Chunked(_) => write!(f, "Chunked"),
             #[cfg(feature = "client")]
@@ -963,7 +940,8 @@ mod transfer_encoding_tests {
         ] {
             let headers = transfer_encoding(values);
             assert_eq!(
-                BodyReader::for_request(false, &Method::POST, false, &headers).unwrap_err(),
+                BodyReader::for_request(false, &Method::POST, false, &headers, &mut false)
+                    .unwrap_err(),
                 err,
                 "{values:?}"
             );
