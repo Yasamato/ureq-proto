@@ -97,12 +97,19 @@ impl Reply<RecvRequest> {
         let http10 = request.version() == Version::HTTP_10;
         let method = request.method();
 
+        let mut did_declare = false;
         let reader = BodyReader::for_request(
             http10,
             method,
             self.inner.force_recv_body,
             request.headers(),
+            &mut did_declare,
         )?;
+
+        if did_declare && !reader.has_body() {
+            self.inner
+                .record_close_reason(CloseReason::UnreadRequestBody);
+        }
         self.inner.state.reader = Some(reader);
 
         Ok(Some((input_used, request)))

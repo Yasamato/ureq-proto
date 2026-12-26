@@ -305,6 +305,7 @@ impl BodyReader {
         method: &Method,
         force_send: bool,
         headers: &HeaderMap,
+        did_declare: &mut bool,
     ) -> Result<Self, Error> {
         use crate::ext::MethodExt;
 
@@ -326,6 +327,7 @@ impl BodyReader {
         let chunked = request_transfer_encoding(headers)?;
         let content_length = parse_content_length(headers.get_all(header::CONTENT_LENGTH).iter())?;
 
+        *did_declare = chunked || content_length.unwrap_or(0) > 0;
         if !method.allow_request_body() && !force_send {
             return Ok(Self::NoBody);
         }
@@ -938,7 +940,8 @@ mod transfer_encoding_tests {
         ] {
             let headers = transfer_encoding(values);
             assert_eq!(
-                BodyReader::for_request(false, &Method::POST, false, &headers).unwrap_err(),
+                BodyReader::for_request(false, &Method::POST, false, &headers, &mut false)
+                    .unwrap_err(),
                 err,
                 "{values:?}"
             );
