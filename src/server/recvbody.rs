@@ -28,7 +28,8 @@ impl Reply<RecvBody> {
             return Ok((0, 0));
         }
 
-        rbm.read(input, output, self.inner.state.stop_on_chunk_boundary, true)
+        let stop = self.inner.state.stop_on_chunk_boundary;
+        rbm.read(input, output, stop, true)
     }
 
     /// Helper to avoid copying memory.

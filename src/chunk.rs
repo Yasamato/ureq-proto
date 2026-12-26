@@ -74,17 +74,13 @@ impl Dechunker {
     fn read_size(&mut self, src: &[u8], pos: &mut Pos, strict: bool) -> Result<bool, Error> {
         let src = &src[pos.index_in..];
 
-        // A bare LF can make two readers disagree on where a chunk starts,
-        // even inside an ignored extension. Require CRLF in both modes.
-        let Some(i) = src.iter().position(|b| matches!(b, b'\r' | b'\n')) else {
-            return Ok(false);
+        // A bare LF can make readers disagree about where the chunk starts.
+        let i = match src.iter().position(|b| matches!(b, b'\r' | b'\n')) {
+            Some(i) if src[i] == b'\n' => return Err(Error::ChunkLenNotANumber),
+            Some(i) if src.get(i + 1) == Some(&b'\n') => i,
+            Some(i) if i + 1 < src.len() => return Err(Error::ChunkExpectedCrLf),
+            _ => return Ok(false),
         };
-        match &src[i..] {
-            [b'\r', b'\n', ..] => {}
-            [b'\r'] => return Ok(false),
-            [b'\n', ..] => return Err(Error::ChunkLenNotANumber),
-            _ => return Err(Error::ChunkExpectedCrLf),
-        }
 
         const SANITY_CHECK: usize = 20;
 
@@ -93,23 +89,17 @@ impl Dechunker {
             return Err(Error::ChunkExpectedCrLf);
         }
 
-        let line = &src[..i];
-        let end = line.iter().position(|b| *b == b';').unwrap_or(i);
-        let size = str::from_utf8(&line[..end]).map_err(|_| Error::ChunkLenNotAscii)?;
+        let len_end = src[..i].iter().position(|c| *c == b';').unwrap_or(i);
+        let size = str::from_utf8(&src[..len_end]).map_err(|_| Error::ChunkLenNotAscii)?;
 
-        // RFC 9112 sections 7.1 and 7.1.1 allow whitespace before an extension.
-        // On requests, extra padding risks disagreement with a proxy. On
-        // responses, keep accepting padded sizes for compatibility (53b6760).
-        let len_str = if !strict {
-            size.trim_matches([' ', '\t'])
-        } else if end < i {
-            size.trim_end_matches([' ', '\t'])
-        } else {
-            size
+        // RFC 9112 §7.1.1 permits whitespace before an extension.
+        let len_str = match (strict, len_end < i) {
+            (false, _) => size.trim_matches([' ', '\t']),
+            (true, true) => size.trim_end_matches([' ', '\t']),
+            (true, false) => size,
         };
-
         // from_str_radix also accepts a leading plus sign.
-        if !len_str.bytes().all(|c| c.is_ascii_hexdigit()) {
+        if len_str.starts_with('+') {
             return Err(Error::ChunkLenNotANumber);
         }
 

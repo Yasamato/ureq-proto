@@ -47,14 +47,8 @@ fn read_chunked_body() {
 
     // Verify the body is fully received
     assert!(reply.is_ended());
-}
 
-#[test]
-fn reject_padded_request_chunk_size() {
-    let scenario = Scenario::builder()
-        .post("/path")
-        .request_body(b"hello", true)
-        .build();
+    // The server rejects padded sizes.
     let mut reply = scenario.to_recv_body();
     assert_eq!(
         reply.read(b" 5\t\r\nhello\r\n 0 \r\n\r\n", &mut [0; 16]),

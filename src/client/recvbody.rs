@@ -22,12 +22,8 @@ impl Call<RecvBody> {
             return Ok((0, 0));
         }
 
-        rbm.read(
-            input,
-            output,
-            self.inner.state.stop_on_chunk_boundary,
-            false,
-        )
+        let stop = self.inner.state.stop_on_chunk_boundary;
+        rbm.read(input, output, stop, false)
     }
 
     /// Set if we are stopping on chunk boundaries.

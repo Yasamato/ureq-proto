@@ -391,7 +391,9 @@ impl BodyReader {
         Ok(None)
     }
 
-    /// Use strict chunk-size parsing for requests and tolerate padding in responses.
+    /// A request is allowed to have a body based solely upon it's method. A response,
+    /// however, requires a number of factors to be examined. This function checks these
+    /// factors.
     pub fn read(
         &mut self,
         src: &[u8],
