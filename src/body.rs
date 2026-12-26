@@ -399,12 +399,14 @@ impl BodyReader {
         src: &[u8],
         dst: &mut [u8],
         stop_on_chunk_boundary: bool,
-        strict: bool,
+        strict_chunk_len: bool,
     ) -> Result<(usize, usize), Error> {
         // unwrap is ok because we can't be in state RECV_BODY without setting it.
         let part = match self {
             BodyReader::LengthDelimited(_) => self.read_limit(src, dst),
-            BodyReader::Chunked(_) => self.read_chunked(src, dst, stop_on_chunk_boundary, strict),
+            BodyReader::Chunked(_) => {
+                self.read_chunked(src, dst, stop_on_chunk_boundary, strict_chunk_len)
+            }
             BodyReader::NoBody => return Ok((0, 0)),
             #[cfg(feature = "client")]
             BodyReader::CloseDelimited => self.read_unlimit(src, dst),
@@ -436,7 +438,7 @@ impl BodyReader {
         src: &[u8],
         dst: &mut [u8],
         stop_on_chunk_boundary: bool,
-        strict: bool,
+        strict_chunk_len: bool,
     ) -> Result<(usize, usize), Error> {
         let dechunker = match self {
             BodyReader::Chunked(v) => v,
@@ -447,8 +449,11 @@ impl BodyReader {
         let mut output_used = 0;
 
         loop {
-            let (i, o) =
-                dechunker.parse_input(&src[input_used..], &mut dst[output_used..], strict)?;
+            let (i, o) = dechunker.parse_input(
+                &src[input_used..],
+                &mut dst[output_used..],
+                strict_chunk_len,
+            )?;
 
             input_used += i;
             output_used += o;
