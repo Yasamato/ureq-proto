@@ -18,8 +18,9 @@ impl Reply<RecvBody> {
     /// - The second element is the number of bytes written to the output
     ///
     /// Request chunk sizes must start with hexadecimal digits. Spaces and tabs
-    /// may precede an extension. Unlike the client, the server rejects other
-    /// padding so it agrees with intermediaries about request boundaries.
+    /// may precede an extension. Unlike the ureq-proto client, the server
+    /// rejects other padding so it agrees with intermediaries about request
+    /// boundaries.
     pub fn read(&mut self, input: &[u8], output: &mut [u8]) -> Result<(usize, usize), Error> {
         let rbm = self.inner.state.reader.as_mut().unwrap();
 
