@@ -50,6 +50,19 @@ fn read_chunked_body() {
 }
 
 #[test]
+fn reject_padded_request_chunk_size() {
+    let scenario = Scenario::builder()
+        .post("/path")
+        .request_body(b"hello", true)
+        .build();
+    let mut reply = scenario.to_recv_body();
+    assert_eq!(
+        reply.read(b" 5\t\r\nhello\r\n 0 \r\n\r\n", &mut [0; 16]),
+        Err(crate::Error::ChunkLenNotANumber)
+    );
+}
+
+#[test]
 fn read_chunked_body_in_parts() {
     // Create a scenario with a POST request with chunked encoding
     let scenario = Scenario::builder()

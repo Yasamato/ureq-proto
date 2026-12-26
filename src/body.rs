@@ -391,19 +391,18 @@ impl BodyReader {
         Ok(None)
     }
 
-    /// A request is allowed to have a body based solely upon it's method. A response,
-    /// however, requires a number of factors to be examined. This function checks these
-    /// factors.
+    /// Use strict chunk-size parsing for requests and tolerate padding in responses.
     pub fn read(
         &mut self,
         src: &[u8],
         dst: &mut [u8],
         stop_on_chunk_boundary: bool,
+        strict: bool,
     ) -> Result<(usize, usize), Error> {
         // unwrap is ok because we can't be in state RECV_BODY without setting it.
         let part = match self {
             BodyReader::LengthDelimited(_) => self.read_limit(src, dst),
-            BodyReader::Chunked(_) => self.read_chunked(src, dst, stop_on_chunk_boundary),
+            BodyReader::Chunked(_) => self.read_chunked(src, dst, stop_on_chunk_boundary, strict),
             BodyReader::NoBody => return Ok((0, 0)),
             #[cfg(feature = "client")]
             BodyReader::CloseDelimited => self.read_unlimit(src, dst),
@@ -435,6 +434,7 @@ impl BodyReader {
         src: &[u8],
         dst: &mut [u8],
         stop_on_chunk_boundary: bool,
+        strict: bool,
     ) -> Result<(usize, usize), Error> {
         let dechunker = match self {
             BodyReader::Chunked(v) => v,
@@ -445,7 +445,8 @@ impl BodyReader {
         let mut output_used = 0;
 
         loop {
-            let (i, o) = dechunker.parse_input(&src[input_used..], &mut dst[output_used..])?;
+            let (i, o) =
+                dechunker.parse_input(&src[input_used..], &mut dst[output_used..], strict)?;
 
             input_used += i;
             output_used += o;

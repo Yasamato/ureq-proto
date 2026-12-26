@@ -96,6 +96,25 @@ fn recv_body_chunked_full() {
 }
 
 #[test]
+fn recv_body_chunked_padded_sizes() {
+    let scenario = Scenario::builder()
+        .get("https://q.test")
+        .response(
+            Response::builder()
+                .header("transfer-encoding", "chunked")
+                .body(())
+                .unwrap(),
+        )
+        .build();
+    let mut call = scenario.to_recv_body();
+    let input = b" 5\t\r\nhello\r\n 0 \r\n\r\n";
+    let mut output = [0; 16];
+    assert_eq!(call.read(input, &mut output).unwrap(), (input.len(), 5));
+    assert_eq!(&output[..5], b"hello");
+    assert!(call.can_proceed());
+}
+
+#[test]
 fn recv_body_chunked_stop_boundary() {
     let scenario = Scenario::builder()
         .get("https://q.test")
